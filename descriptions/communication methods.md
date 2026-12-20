@@ -6,7 +6,7 @@ chooses its own listen port and registers it). Peer-to-peer fabric ops
 
 Byte 0 of every **app → node** request is the operation type below.
 
-## Local app ops (0–4)
+## Local app ops
 
 ### Reply framing (control ops 0–2)
 
@@ -37,7 +37,7 @@ The data plane UDP socket (`0.0.0.0:7777`) also carries **peer fabric**
 ops. Local app control/data is a different trust model: the token is only
 as strong as “anyone who can reach this UDP port.”
 
-**Default:** ops `0x00`–`0x03` are accepted **only from loopback**
+**Default:** ops `0x00`–`0x03`, `0x05`, and `0x09` are accepted **only from loopback**
 (`127.0.0.1` / `::1`). Non-loopback sources are dropped at the UDP listener
 (no error reply).
 
@@ -101,6 +101,15 @@ not yet have the destination device key.
 - Success: `[0x00]` + directory tree the app may see (no private keys)
 - Errors: `ERR_BAD_PACKET`, `ERR_TOKEN_UNKNOWN`
 - Purpose: discovery of contacts/devices/apps for op 3 destinations
+- This reply does not say which contacts have accepted the calling app. That is op 5. Parsers that require the reply to end at the contact list keep working.
+
+### 5 — contacts who accepted this app
+
+- Request: `[token:16]`
+- Success: `[0x00][count:u8]` then `count` times `[user uuid:16][alias]`
+- A contact is listed when their published accept list contains this app's alias. An alias they accepted before installing the app is still listed. Other aliases they accepted are not. The order is the node's contact order. At most 255.
+- The list is empty until a pull from that contact has been stored. The app does not have to be user-approved to ask.
+- Errors: `ERR_BAD_PACKET`, `ERR_TOKEN_UNKNOWN`
 
 ### 3 — application send packet
 

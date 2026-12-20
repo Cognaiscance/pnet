@@ -40,7 +40,7 @@ pub fn parse_app_api_remote(raw: Option<&str>) -> bool {
     .unwrap_or(false)
 }
 
-/// Whether non-loopback sources may use local app ops (0x00–0x03).
+/// Whether non-loopback sources may use local app ops (0x00–0x03, 0x05, 0x09).
 pub fn app_api_remote_enabled() -> bool {
     parse_app_api_remote(std::env::var("PNET_APP_API_REMOTE").ok().as_deref())
 }

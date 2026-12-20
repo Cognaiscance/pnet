@@ -8,7 +8,8 @@ use super::action_queue::{Action, PRIORITY_HIGH};
 use super::app_api::app_api_source_allowed;
 use super::thread_pool::SharedQueue;
 use super::wire::{
-    slice_arr, APP_GET_DATA_OP, APP_PACKET_OP, APP_REGISTER_OP, APP_SEND_GRADED_OP,
+    slice_arr, APP_GET_ACCEPTS_OP, APP_GET_DATA_OP, APP_PACKET_OP, APP_REGISTER_OP,
+    APP_SEND_GRADED_OP,
     APP_SEND_PACKET_OP, APP_UPDATE_OP,
     BOOTSTRAP_REQUEST_OP, BOOTSTRAP_RESPONSE_OP, CONNECT_ACK_OP, CONNECT_REQUEST_OP,
     CONTACT_REQUEST_OP, CONTACT_RESPONSE_OP, CONN_RESET_OP, CROSS_USER_PULL_REQUEST_OP,
@@ -74,14 +75,15 @@ impl UdpListener {
                 let op = buf[0];
                 let payload = buf[1..len].to_vec();
 
-                // Local app control plane (ops 0x00–0x03): loopback-only by
-                // default. Peer fabric ops stay open on the public UDP socket.
-                // Opt in with PNET_APP_API_REMOTE=1 (e.g. Docker sidecar apps).
+                // Local app control plane: loopback-only by default. Peer
+                // fabric ops stay open on the public UDP socket. Opt in with
+                // PNET_APP_API_REMOTE=1 (e.g. Docker sidecar apps).
                 let is_app_api = matches!(
                     op,
                     APP_REGISTER_OP
                         | APP_UPDATE_OP
                         | APP_GET_DATA_OP
+                        | APP_GET_ACCEPTS_OP
                         | APP_SEND_PACKET_OP
                         | APP_SEND_GRADED_OP
                 );
@@ -97,6 +99,7 @@ impl UdpListener {
                     APP_REGISTER_OP => Action::AppRegister { src, buf: payload },
                     APP_UPDATE_OP => Action::AppUpdate { src, buf: payload },
                     APP_GET_DATA_OP => Action::AppGetData { src, buf: payload },
+                    APP_GET_ACCEPTS_OP => Action::AppGetAccepts { src, buf: payload },
                     APP_SEND_PACKET_OP => Action::AppSendPacket { src, buf: payload, graded: false },
                     APP_SEND_GRADED_OP => Action::AppSendPacket { src, buf: payload, graded: true },
                     SG_PING_OP => {
@@ -208,6 +211,7 @@ mod tests {
             (0x00, |a| matches!(a, Action::AppRegister      { .. })),
             (0x01, |a| matches!(a, Action::AppUpdate        { .. })),
             (0x02, |a| matches!(a, Action::AppGetData       { .. })),
+            (0x05, |a| matches!(a, Action::AppGetAccepts    { .. })),
             (0x03, |a| matches!(a, Action::AppSendPacket    { .. })),
             (0x09, |a| matches!(a, Action::AppSendPacket    { .. })),
             (0x10, |a| matches!(a, Action::SgPing           { .. })),

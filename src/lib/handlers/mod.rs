@@ -654,7 +654,8 @@ pub(crate) fn fabric_event(event: &str, fields: &[(&str, &str)]) {
 // Local app edge (register/update/get-data/send + inbound app_packet push).
 mod app_edge;
 pub use app_edge::{
-    app_get_data, app_packet, app_register, app_send_packet, app_update, direct_app,
+    app_get_accepts, app_get_data, app_packet, app_register, app_send_packet, app_update,
+    direct_app,
 };
 
 mod sessions;
@@ -1393,6 +1394,106 @@ mod tests {
         let reply = t.recv_reply();
         assert_eq!(reply[0], STATUS_ERR);
         assert_eq!(reply[1], ERR_TOKEN_UNKNOWN);
+    }
+
+    #[test]
+    fn app_get_accepts_lists_contacts_who_accepted_this_alias() {
+        let t = TestCtx::new();
+        let token = register_and_get_token(&t, "drive-server", 9001);
+        let ada = [0x11u8; 16];
+        let bob = [0x22u8; 16];
+        let cara = [0x33u8; 16];
+        {
+            let mut node = t.ctx.node.write().unwrap();
+            node.owner.contact_users = vec![
+                accepted_contact("ada", ada, &["drive-server", "chat"]),
+                accepted_contact("bob", bob, &["chat"]),
+                accepted_contact("cara", cara, &["drive-server"]),
+            ];
+        }
+
+        app_get_data(t.app_addr(), token.to_vec(), &t.ctx);
+        let directory = t.recv_reply();
+        let mut pos = 1usize;
+        pos += 16;
+        let _alias = read_str(&directory, &mut pos).unwrap();
+        pos += 4 + 2 + 1 + 16 + 16;
+        let _owner = read_str(&directory, &mut pos).unwrap();
+        pos += 16;
+        let device_count = directory[pos] as usize;
+        pos += 1;
+        for _ in 0..device_count {
+            pos += 16;
+            let _dev = read_str(&directory, &mut pos).unwrap();
+            pos += 2;
+            let host_count = directory[pos] as usize;
+            pos += 1;
+            for _ in 0..host_count {
+                let _host = read_str(&directory, &mut pos).unwrap();
+            }
+            pos += 32 + 32 + 64 + 8;
+            let _cert = read_str(&directory, &mut pos).unwrap();
+            let app_count = directory[pos] as usize;
+            pos += 1;
+            for _ in 0..app_count {
+                pos += 16;
+                let _app = read_str(&directory, &mut pos).unwrap();
+                pos += 4 + 2 + 1;
+            }
+        }
+        let contact_count = directory[pos] as usize;
+        pos += 1;
+        assert_eq!(contact_count, 3);
+        for _ in 0..contact_count {
+            let _name = read_str(&directory, &mut pos).unwrap();
+            pos += 16;
+            let devices = directory[pos] as usize;
+            pos += 1;
+            assert_eq!(devices, 0);
+        }
+        assert_eq!(pos, directory.len(), "get-data stays free of the accept list");
+
+        app_get_accepts(t.app_addr(), token.to_vec(), &t.ctx);
+        let reply = t.recv_reply();
+        assert_eq!(reply[0], OK);
+        assert_eq!(reply[1], 2);
+        let mut pos = 2usize;
+        let first: [u8; 16] = reply[pos..pos + 16].try_into().unwrap();
+        pos += 16;
+        assert_eq!(first, ada);
+        assert_eq!(read_str(&reply, &mut pos).unwrap(), "ada");
+        let second: [u8; 16] = reply[pos..pos + 16].try_into().unwrap();
+        pos += 16;
+        assert_eq!(second, cara);
+        assert_eq!(read_str(&reply, &mut pos).unwrap(), "cara");
+        assert_eq!(pos, reply.len());
+        assert!(!reply.windows(4).any(|w| w == b"chat"));
+        assert!(!reply.windows(3).any(|w| w == b"bob"));
+    }
+
+    #[test]
+    fn app_get_accepts_rejects_a_bad_token() {
+        let t = TestCtx::new();
+        app_get_accepts(t.app_addr(), vec![0u8; 10], &t.ctx);
+        let reply = t.recv_reply();
+        assert_eq!(reply, vec![STATUS_ERR, ERR_BAD_PACKET]);
+
+        app_get_accepts(t.app_addr(), vec![0xFFu8; 16], &t.ctx);
+        let reply = t.recv_reply();
+        assert_eq!(reply, vec![STATUS_ERR, ERR_TOKEN_UNKNOWN]);
+    }
+
+    fn accepted_contact(alias: &str, id: [u8; 16], grants: &[&str]) -> Contact {
+        Contact {
+            public_key: Ed25519PublicKey::ZERO,
+            user: User {
+                alias: alias.to_string(),
+                uuid: id,
+                devices: Vec::new(),
+            },
+            they_accept: grants.iter().map(|s| (*s).to_string()).collect(),
+            last_seen_public_version: SyncVersion::default(),
+        }
     }
 
     // ── AppSendPacket ─────────────────────────────────────────────────────────

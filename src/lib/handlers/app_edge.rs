@@ -382,6 +382,8 @@ pub fn app_update(src: SocketAddr, buf: Vec<u8>, ctx: &WorkerContext) {
 ///   public keys appear in this reply (directory is identity-free for apps).
 /// - Contact devices list **user-approved** apps only (`id` + `alias`); no
 ///   host/port/token for foreign apps.
+/// - Which contacts have accepted this app is op `0x05`, not this reply.
+///   Existing parsers reject trailing bytes, so this layout stays put.
 ///
 /// Response format:
 ///   [OK: 1]
@@ -485,6 +487,63 @@ pub fn app_get_data(src: SocketAddr, buf: Vec<u8>, ctx: &WorkerContext) {
     }
 
     drop(node);
+    send(ctx, src, &reply);
+}
+
+/// Op 5 — Contacts who have accepted this app.
+///
+/// Request body (after op byte): `[token: 16]`
+///
+/// A contact is included when `they_accept` contains this app's alias. That
+/// list is what the contact published, including an alias they granted before
+/// installing the app. Other aliases they accepted are not in the reply.
+/// The app does not have to be user-approved to ask.
+///
+/// Success: `[OK][count: u8][user uuid: 16][alias]…` in contact-list order.
+/// At most 255 contacts. Errors match get-data: `ERR_BAD_PACKET`,
+/// `ERR_TOKEN_UNKNOWN`.
+pub fn app_get_accepts(src: SocketAddr, buf: Vec<u8>, ctx: &WorkerContext) {
+    if buf.len() < 16 {
+        return send_error(ctx, src, ERR_BAD_PACKET);
+    }
+    let Some(token) = slice_arr::<16>(&buf, 0) else {
+        return send_error(ctx, src, ERR_BAD_PACKET);
+    };
+
+    let node = ctx.node.read().unwrap();
+    let device_uuid = node.device_uuid;
+    let device = node
+        .owner
+        .user
+        .devices
+        .iter()
+        .find(|d| d.uuid == device_uuid)
+        .expect("local device not found in node");
+    let Some(alias) = device
+        .applications
+        .iter()
+        .find(|a| a.token == token)
+        .map(|a| a.alias.clone())
+    else {
+        drop(node);
+        return send_error(ctx, src, ERR_TOKEN_UNKNOWN);
+    };
+
+    let accepted: Vec<(Uuid, String)> = node
+        .owner
+        .contact_users
+        .iter()
+        .filter(|contact| contact.they_accept.iter().any(|granted| granted == &alias))
+        .take(u8::MAX as usize)
+        .map(|contact| (contact.user.uuid, contact.user.alias.clone()))
+        .collect();
+    drop(node);
+
+    let mut reply = vec![OK, accepted.len() as u8];
+    for (uuid, name) in &accepted {
+        reply.extend_from_slice(uuid);
+        push_str(&mut reply, name);
+    }
     send(ctx, src, &reply);
 }
 

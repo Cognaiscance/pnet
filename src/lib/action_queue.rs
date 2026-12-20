@@ -62,6 +62,8 @@ pub enum Action {
     AppRegister   { src: SocketAddr, buf: Vec<u8> },
     AppUpdate     { src: SocketAddr, buf: Vec<u8> },
     AppGetData    { src: SocketAddr, buf: Vec<u8> },
+    /// Op 0x05. Contacts whose `they_accept` includes this app's alias.
+    AppGetAccepts { src: SocketAddr, buf: Vec<u8> },
     AppSendPacket { src: SocketAddr, buf: Vec<u8>, graded: bool },
 
     // From HTTP UI. Only the server build listens.
@@ -203,6 +205,7 @@ impl Action {
             Action::AppRegister { .. } => "AppRegister",
             Action::AppUpdate { .. } => "AppUpdate",
             Action::AppGetData { .. } => "AppGetData",
+            Action::AppGetAccepts { .. } => "AppGetAccepts",
             Action::AppSendPacket { .. } => "AppSendPacket",
             #[cfg(feature = "sg")]
             Action::UiRequest { .. } => "UiRequest",
@@ -258,6 +261,7 @@ impl Action {
             Action::AppRegister   { src, buf } => handlers::app_register(src, buf, ctx),
             Action::AppUpdate     { src, buf } => handlers::app_update(src, buf, ctx),
             Action::AppGetData    { src, buf } => handlers::app_get_data(src, buf, ctx),
+            Action::AppGetAccepts { src, buf } => handlers::app_get_accepts(src, buf, ctx),
             Action::AppSendPacket { src, buf, graded } => {
                 handlers::app_send_packet(src, buf, graded, ctx)
             }

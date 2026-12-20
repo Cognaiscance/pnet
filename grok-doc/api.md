@@ -123,7 +123,7 @@ The table is memory only. It is empty after restart. The home page lists mounts.
 
 Send a datagram to the node's UDP port. The first byte is the operation. The rest is the body below. Replies come back to the source address.
 
-Ops `0x00`–`0x03` from a non-loopback address are dropped with a log line when remote access is off. Op `0x04` is not a request. The node sends it to the app.
+Ops `0x00`–`0x03`, `0x05`, and `0x09` from a non-loopback address are dropped with a log line when remote access is off. Op `0x04` is not a request. The node sends it to the app.
 
 | Byte | Name | Who sends it |
 | --- | --- | --- |
@@ -132,6 +132,7 @@ Ops `0x00`–`0x03` from a non-loopback address are dropped with a log line when
 | `0x02` | get data | app → node |
 | `0x03` | send packet | app → node |
 | `0x04` | push | node → app |
+| `0x05` | accepted contacts | app → node |
 
 Success replies start with `0x00`. Errors are `0x01` followed by one code. Send (`0x03`) sends nothing on success.
 
@@ -210,6 +211,22 @@ uuid (16) || alias || grade (u8, 0 = DG, 1 = SG) || sg_rank (u8, 0 = none)
 ```
 
 `sg_rank` on the wire is clamped to 255. Host lists and device lists longer than 255 are truncated to 255 on output.
+
+This reply does not include which contacts have accepted the caller. That is op `0x05`.
+
+### Accepted contacts (`0x05`)
+
+Body: `token (16)`.
+
+The reply names the contacts who have granted this app's alias. A contact is included when the alias is in the accept list they published, including a grant recorded before they installed the app. Other aliases they accepted are omitted. The app does not have to be user-approved. The list is empty until this node has stored a pull from that contact. At most 255 contacts, in the node's contact order.
+
+```text
+0x00
+|| count (u8)
+||   repeated: user uuid (16) || alias
+```
+
+Errors are `bad packet` and `token unknown`.
 
 ### Send packet (`0x03`)
 
